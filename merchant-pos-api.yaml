@@ -246,9 +246,7 @@ paths:
         '409':
           $ref: '#/components/responses/TransactionConflict'
         '500':
-          $ref: '#/components/responses/InternalError'
-        '503':
-          $ref: '#/components/responses/PaymentUnavailable'
+          $ref: '#/components/responses/FinalizeError'
 
 components:
   parameters:
@@ -368,8 +366,8 @@ components:
           transaction is running. Retry later.
         - `outcome-not-allowed`: the transaction's state doesn't allow this
           outcome, for example the opposite outcome on a finalized
-          transaction, `reject` after a `202`, `approve` after a `503`, or
-          any outcome after the issuer declined.
+          transaction, `reject` after a `202`, `approve` after an
+          `upstream-failed`, or any outcome after the issuer declined.
       content:
         application/problem+json:
           schema:
@@ -400,10 +398,11 @@ components:
                 detail: outcome not allowed
                 instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
 
-    PaymentUnavailable:
+    FinalizeError:
       description: |
-        The payment or the cancellation failed upstream. After a `503` the
-        terminal can call `/finalize` again with `reject`.
+        Problem `type` `upstream-failed`: the payment or the cancellation
+        failed upstream. The transaction can't be approved any more. Don't
+        retry `approve`; call `/finalize` again with `reject`.
       content:
         application/problem+json:
           schema:
@@ -414,7 +413,7 @@ components:
               value:
                 type: tag:interledger.org,2026:problems/upstream-failed
                 title: Upstream failed
-                status: 503
+                status: 500
                 detail: payment failed
                 instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
             cancellationFailed:
@@ -422,8 +421,16 @@ components:
               value:
                 type: tag:interledger.org,2026:problems/upstream-failed
                 title: Upstream failed
-                status: 503
+                status: 500
                 detail: cancellation failed
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+            unexpected:
+              summary: Unexpected error
+              value:
+                type: about:blank
+                title: Internal Server Error
+                status: 500
+                detail: An unexpected error occurred
                 instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
 
     Conflict:
