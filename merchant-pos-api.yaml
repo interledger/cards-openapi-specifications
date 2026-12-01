@@ -142,6 +142,11 @@ paths:
         Only an `ACTIVE` terminal can authorize; another terminal with a valid
         API key gets `403`. The API returns `404` when `terminalId` is unknown
         or is not the terminal of the API key.
+
+        After a `5xx`, or no response, the authorization failed and can't be
+        finalized. Don't retry with the same `requestId`. To try again, start
+        a new authorization with a new `requestId`. No money moves for a
+        transaction that isn't finalized.
       security:
         - ApiKeyAuth: []
       requestBody:
@@ -371,7 +376,8 @@ components:
         - `outcome-not-allowed`: the transaction's state doesn't allow this
           outcome, for example the opposite outcome on a finalized
           transaction, `reject` after a `202`, `approve` after an
-          `upstream-failed`, or any outcome after the issuer declined.
+          `upstream-failed`, or any outcome after the issuer declined or
+          after `/authorize` failed.
       content:
         application/problem+json:
           schema:
