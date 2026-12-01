@@ -143,6 +143,9 @@ paths:
         API key gets `403`. The API returns `404` when `terminalId` is unknown
         or is not the terminal of the API key.
 
+        `422` means the SRED payload or the PIN block can't be used as sent.
+        Don't retry; end the transaction.
+
         After a `5xx`, or no response, the authorization failed and can't be
         finalized. Don't retry with the same `requestId`. To try again, start
         a new authorization with a new `requestId`. No money moves for a
@@ -179,7 +182,7 @@ paths:
         '409':
           $ref: '#/components/responses/TransactionConflict'
         '422':
-          $ref: '#/components/responses/UnprocessableContent'
+          $ref: '#/components/responses/AuthorizationUnprocessable'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -497,6 +500,50 @@ components:
                 title: Service Unavailable
                 status: 503
                 detail: FSP onboarding API is unavailable
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+
+    AuthorizationUnprocessable:
+      description: |
+        Problem `type` `card-data-invalid`: the SRED payload or the PIN block
+        can't be used as sent. It can't be decrypted, misses a required tag,
+        holds an invalid wallet address or an unsupported currency, or the
+        PIN block can't be translated. Retrying doesn't help.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            sredNotDecrypted:
+              summary: SRED payload can't be decrypted
+              value:
+                type: tag:interledger.org,2026:problems/card-data-invalid
+                title: Card data invalid
+                status: 422
+                detail: SRED payload could not be decrypted with the terminal model's BDK and the given KSN and IV
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+            walletAddressMissing:
+              summary: Cardholder wallet address is missing
+              value:
+                type: tag:interledger.org,2026:problems/card-data-invalid
+                title: Card data invalid
+                status: 422
+                detail: SRED payload has no cardholder wallet address (DFF101)
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+            currencyUnsupported:
+              summary: Currency is not supported
+              value:
+                type: tag:interledger.org,2026:problems/card-data-invalid
+                title: Card data invalid
+                status: 422
+                detail: transaction currency code (5F2A) in the SRED payload is not supported
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+            pinNotTranslated:
+              summary: PIN block can't be translated
+              value:
+                type: tag:interledger.org,2026:problems/card-data-invalid
+                title: Card data invalid
+                status: 422
+                detail: PIN block could not be translated
                 instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
 
     InternalError:
