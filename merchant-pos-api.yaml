@@ -84,7 +84,7 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/OnboardingUnavailable'
     post:
       operationId: submitTerminalOnboarding
       summary: Submit onboarding data and link a terminal to a merchant
@@ -128,7 +128,7 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/OnboardingUnavailable'
 
   /v1/transactions/authorize:
     post:
@@ -186,7 +186,7 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          $ref: '#/components/responses/AuthorizationUnavailable'
 
   /v1/transactions/{requestId}/finalize:
     post:
@@ -470,8 +470,29 @@ components:
                 detail: terminal is not awaiting onboarding
                 instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
 
-    ServiceUnavailable:
-      description: A service the API depends on could not be reached or refused the request.
+    OnboardingUnavailable:
+      description: |
+        The FSP onboarding API could not be reached or refused the request.
+        Nothing was changed. Retry the same request later.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            fspUnavailable:
+              summary: FSP onboarding API is unavailable
+              value:
+                type: about:blank
+                title: Service Unavailable
+                status: 503
+                detail: FSP onboarding API is unavailable
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+
+    AuthorizationUnavailable:
+      description: |
+        A service the authorization depends on could not be reached or
+        refused the request. `detail` names it. The terminal handles every
+        case the same way: start a new authorization with a new `requestId`.
       content:
         application/problem+json:
           schema:
@@ -485,6 +506,14 @@ components:
                 status: 503
                 detail: HSM adapter is unavailable
                 instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+            incomingPaymentFailed:
+              summary: Incoming payment could not be created
+              value:
+                type: about:blank
+                title: Service Unavailable
+                status: 503
+                detail: incoming payment could not be created on the merchant's wallet address
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
             cardAuthorizationFailed:
               summary: Card authorization could not be requested
               value:
@@ -492,14 +521,6 @@ components:
                 title: Service Unavailable
                 status: 503
                 detail: card authorization could not be requested from the cardholder's wallet address
-                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
-            fspUnavailable:
-              summary: FSP onboarding API is unavailable
-              value:
-                type: about:blank
-                title: Service Unavailable
-                status: 503
-                detail: FSP onboarding API is unavailable
                 instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
 
     AuthorizationUnprocessable:
