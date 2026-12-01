@@ -200,6 +200,10 @@ paths:
         transaction is not in a state the outcome can apply to (see
         `TransactionConflict`). Problem `type` identifies each case.
 
+        Only a problem `type` `upstream-failed` means the payment or the
+        cancellation failed. On any other `5xx`, or no response, the outcome
+        is unknown: call `/finalize` again with the same outcome.
+
         A terminal that was suspended after `/authorize` can still finalize.
       security:
         - ApiKeyAuth: []
