@@ -83,8 +83,8 @@ paths:
           $ref: '#/components/responses/Conflict'
         '500':
           $ref: '#/components/responses/InternalError'
-        '502':
-          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/OnboardingUnavailable'
     post:
       operationId: submitTerminalOnboarding
       summary: Submit onboarding data and link a terminal to a merchant
@@ -127,8 +127,8 @@ paths:
           $ref: "#/components/responses/UnprocessableContent"
         '500':
           $ref: '#/components/responses/InternalError'
-        '502':
-          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/OnboardingUnavailable'
 
   /v1/transactions/authorize:
     post:
@@ -142,6 +142,14 @@ paths:
         Only an `ACTIVE` terminal can authorize; another terminal with a valid
         API key gets `403`. The API returns `404` when `terminalId` is unknown
         or is not the terminal of the API key.
+
+        `422` means the SRED payload or the PIN block can't be used as sent.
+        Don't retry; end the transaction.
+
+        After a `5xx`, or no response, the authorization failed and can't be
+        finalized. Don't retry with the same `requestId`. To try again, start
+        a new authorization with a new `requestId`. No money moves for a
+        transaction that isn't finalized.
       security:
         - ApiKeyAuth: []
       requestBody:
@@ -173,8 +181,12 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/TransactionConflict'
+        '422':
+          $ref: '#/components/responses/AuthorizationUnprocessable'
         '500':
           $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AuthorizationUnavailable'
 
   /v1/transactions/{requestId}/finalize:
     post:
@@ -195,6 +207,10 @@ paths:
         the terminal of the API key, and `409` when the
         transaction is not in a state the outcome can apply to (see
         `TransactionConflict`). Problem `type` identifies each case.
+
+        Only a problem `type` `upstream-failed` means the payment or the
+        cancellation failed. On any other `5xx`, or no response, the outcome
+        is unknown: call `/finalize` again with the same outcome.
 
         A terminal that was suspended after `/authorize` can still finalize.
       security:
@@ -242,9 +258,7 @@ paths:
         '409':
           $ref: '#/components/responses/TransactionConflict'
         '500':
-          $ref: '#/components/responses/InternalError'
-        '502':
-          $ref: '#/components/responses/PaymentBadGateway'
+          $ref: '#/components/responses/FinalizeError'
 
 components:
   parameters:
@@ -364,8 +378,9 @@ components:
           transaction is running. Retry later.
         - `outcome-not-allowed`: the transaction's state doesn't allow this
           outcome, for example the opposite outcome on a finalized
-          transaction, `reject` after a `202`, `approve` after a `502`, or
-          any outcome after the issuer declined.
+          transaction, `reject` after a `202`, `approve` after an
+          `upstream-failed`, or any outcome after the issuer declined or
+          after `/authorize` failed.
       content:
         application/problem+json:
           schema:
@@ -396,10 +411,11 @@ components:
                 detail: outcome not allowed
                 instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
 
-    PaymentBadGateway:
+    FinalizeError:
       description: |
-        The payment or the cancellation failed upstream. After a `502` the
-        terminal can call `/finalize` again with `reject`.
+        Problem `type` `upstream-failed`: the payment or the cancellation
+        failed upstream. The transaction can't be approved any more. Don't
+        retry `approve`; call `/finalize` again with `reject`.
       content:
         application/problem+json:
           schema:
@@ -410,7 +426,7 @@ components:
               value:
                 type: tag:interledger.org,2026:problems/upstream-failed
                 title: Upstream failed
-                status: 502
+                status: 500
                 detail: payment failed
                 instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
             cancellationFailed:
@@ -418,8 +434,16 @@ components:
               value:
                 type: tag:interledger.org,2026:problems/upstream-failed
                 title: Upstream failed
-                status: 502
+                status: 500
                 detail: cancellation failed
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+            unexpected:
+              summary: Unexpected error
+              value:
+                type: about:blank
+                title: Internal Server Error
+                status: 500
+                detail: An unexpected error occurred
                 instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
 
     Conflict:
@@ -446,8 +470,10 @@ components:
                 detail: terminal is not awaiting onboarding
                 instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
 
-    BadGateway:
-      description: The FSP onboarding API could not be reached or answered unexpectedly.
+    OnboardingUnavailable:
+      description: |
+        The FSP onboarding API could not be reached or refused the request.
+        Nothing was changed. Retry the same request later.
       content:
         application/problem+json:
           schema:
@@ -457,9 +483,88 @@ components:
               summary: FSP onboarding API is unavailable
               value:
                 type: about:blank
-                title: Bad Gateway
-                status: 502
+                title: Service Unavailable
+                status: 503
                 detail: FSP onboarding API is unavailable
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+
+    AuthorizationUnavailable:
+      description: |
+        A service the authorization depends on could not be reached or
+        refused the request. `detail` names it. The terminal handles every
+        case the same way: start a new authorization with a new `requestId`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            hsmUnavailable:
+              summary: HSM adapter is unavailable
+              value:
+                type: about:blank
+                title: Service Unavailable
+                status: 503
+                detail: HSM adapter is unavailable
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+            incomingPaymentFailed:
+              summary: Incoming payment could not be created
+              value:
+                type: about:blank
+                title: Service Unavailable
+                status: 503
+                detail: incoming payment could not be created on the merchant's wallet address
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+            cardAuthorizationFailed:
+              summary: Card authorization could not be requested
+              value:
+                type: about:blank
+                title: Service Unavailable
+                status: 503
+                detail: card authorization could not be requested from the cardholder's wallet address
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+
+    AuthorizationUnprocessable:
+      description: |
+        Problem `type` `card-data-invalid`: the SRED payload or the PIN block
+        can't be used as sent. It can't be decrypted, misses a required tag,
+        holds an invalid wallet address or an unsupported currency, or the
+        PIN block can't be translated. Retrying doesn't help.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            sredNotDecrypted:
+              summary: SRED payload can't be decrypted
+              value:
+                type: tag:interledger.org,2026:problems/card-data-invalid
+                title: Card data invalid
+                status: 422
+                detail: SRED payload could not be decrypted with the terminal model's BDK and the given KSN and IV
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+            walletAddressMissing:
+              summary: Cardholder wallet address is missing
+              value:
+                type: tag:interledger.org,2026:problems/card-data-invalid
+                title: Card data invalid
+                status: 422
+                detail: SRED payload has no cardholder wallet address (DFF101)
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+            currencyUnsupported:
+              summary: Currency is not supported
+              value:
+                type: tag:interledger.org,2026:problems/card-data-invalid
+                title: Card data invalid
+                status: 422
+                detail: transaction currency code (5F2A) in the SRED payload is not supported
+                instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
+            pinNotTranslated:
+              summary: PIN block can't be translated
+              value:
+                type: tag:interledger.org,2026:problems/card-data-invalid
+                title: Card data invalid
+                status: 422
+                detail: PIN block could not be translated
                 instance: 07cf97fa-7c93-4d22-8ad5-eba4116672e6
 
     InternalError:
